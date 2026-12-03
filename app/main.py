@@ -13,7 +13,24 @@ def startup():
     try: ensure_collection()
     except Exception: log.exception("Qdrant startup check failed")
 @app.get("/health")
-def health(): return {"status":"ok"}
+def health():
+    try:
+        from app.rag import get_qdrant
+
+        get_qdrant().get_collections()
+
+        return {
+            "status": "healthy",
+            "qdrant": "connected"
+        }
+
+    except Exception:
+        log.exception("Health check failed")
+
+        raise HTTPException(
+            status_code=503,
+            detail="Service dependency unavailable"
+        )
 @app.post("/ask")
 def ask(body: Question):
     rid = str(uuid.uuid4()); start = time.perf_counter()

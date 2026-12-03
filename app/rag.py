@@ -8,12 +8,25 @@ from app import config
 logger = logging.getLogger(__name__)
 @lru_cache(maxsize=1)
 def get_embedder(): return SentenceTransformer(config.EMBEDDING_MODEL)
-def get_qdrant(): return QdrantClient(url=config.QDRANT_URL)
+def get_qdrant():
+    return QdrantClient(
+        url=config.QDRANT_URL,
+        timeout=10
+    )
 def ensure_collection():
     client = get_qdrant()
+
     if not client.collection_exists(config.COLLECTION_NAME):
-        client.create_collection(collection_name=config.COLLECTION_NAME,
-            vectors_config=models.VectorParams(size=384, distance=models.Distance.COSINE))
+        client.create_collection(
+            collection_name=config.COLLECTION_NAME,
+            vectors_config=models.VectorParams(
+                size=384,
+                distance=models.Distance.COSINE
+            ),
+            shard_number=4,
+            replication_factor=2
+        )
+
     return client
 
 def retrieve(question: str, top_k: int | None = None):
@@ -35,7 +48,11 @@ def answer_question(question: str, request_id: str | None = None):
                 "request_id": request_id}
     context = "\n\n".join(f"[Source: {h['source']}, page: {h['page']}]\n{h['text']}" for h in relevant)
     if not config.GROQ_API_KEY: raise RuntimeError("GROQ_API_KEY is not configured")
-    client = Groq(api_key=config.GROQ_API_KEY)
+    client = Groq(
+    api_key=config.GROQ_API_KEY,
+    timeout=30.0,
+    max_retries=2
+)
     completion = client.chat.completions.create(model=config.GROQ_MODEL, temperature=0,
         messages=[{"role":"system","content":"Answer only from the supplied insurance policy context. If the context does not contain the answer, say you cannot determine it from the provided documents. Cite sources using [Source: filename, page: number]. Do not invent coverage, exclusions, eligibility rules or claim requirements."},
                   {"role":"user","content":f"Context:\n{context}\n\nQuestion: {question}"}])

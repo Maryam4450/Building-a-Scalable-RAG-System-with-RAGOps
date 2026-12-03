@@ -1,0 +1,146 @@
+
+services:
+  qdrant1:
+    image: qdrant/qdrant:latest
+    command: ["./qdrant", "--uri", "http://qdrant1:6335"]
+    environment:
+      QDRANT__CLUSTER__ENABLED: "true"
+    volumes:
+      - qdrant1_data:/qdrant/storage
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/6333'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  qdrant2:
+    image: qdrant/qdrant:latest
+    command: ["./qdrant", "--bootstrap", "http://qdrant1:6335"]
+    environment:
+      QDRANT__CLUSTER__ENABLED: "true"
+    volumes:
+      - qdrant2_data:/qdrant/storage
+    depends_on:
+      qdrant1:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/6333'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  qdrant-lb:
+    image: nginx:1.27-alpine
+    ports:
+      - "6333:6333"
+    volumes:
+      - ./qdrant-nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      qdrant1:
+        condition: service_healthy
+      qdrant2:
+        condition: service_healthy
+
+  api1:
+    build: .
+    env_file: .env
+    environment:
+      QDRANT_URL: "http://qdrant-lb:6333"
+    depends_on:
+      qdrant-lb:
+        condition: service_started
+    expose:
+      - "8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  api2:
+    build: .
+    env_file: .env
+    environment:
+      QDRANT_URL: "http://qdrant-lb:6333"
+    depends_on:
+      qdrant-lb:
+        condition: service_started
+    expose:
+      - "8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  ingestion:
+    build: .
+    env_file: .env
+    environment:
+      QDRANT_URL: "http://qdrant-lb:6333"
+    profiles:
+      - ingestion
+    depends_on:
+      qdrant-lb:
+        condition: service_started
+    command: ["python", "-m", "ingestion.ingest", "data/policies"]
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - api1
+      - api2
+
+  prometheus:
+    image: prom/prometheus:latest
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    depends_on:
+      - api1
+      - api2
+
+  loki:
+    image: grafana/loki:3.2.1
+    command: -config.file=/etc/loki/local-config.yaml
+    ports:
+      - "3100:3100"
+
+  promtail:
+    image: grafana/promtail:3.2.1
+    volumes:
+      - ./monitoring/promtail/config.yml:/etc/promtail/config.yml:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+    command: -config.file=/etc/promtail/config.yml
+    depends_on:
+      - loki
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    depends_on:
+      - prometheus
+      - loki
+
+volumes:
+  qdrant1_data:
+  qdrant2_data:
+  qdrant_data:

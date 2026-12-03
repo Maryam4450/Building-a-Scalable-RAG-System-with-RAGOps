@@ -2,6 +2,7 @@
 import hashlib
 import io
 import logging
+import shutil
 import sys
 import uuid
 from pathlib import Path
@@ -14,19 +15,17 @@ from qdrant_client import models
 from app.config import COLLECTION_NAME, CHUNK_SIZE, CHUNK_OVERLAP
 from app.rag import get_embedder, ensure_collection
 
-import pytesseract
 
-pytesseract.pytesseract.tesseract_cmd = (
-    r"C:\Program Files\Tesseract-OCR\tesseract.exe"
-)
+# Find Tesseract inside the Linux Docker container
+tesseract_path = shutil.which("tesseract")
+
+if not tesseract_path:
+    raise RuntimeError("Tesseract OCR is not installed in this container.")
+
+pytesseract.pytesseract.tesseract_cmd = tesseract_path
+
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("ingestion")
-
-
-# Tesseract OCR engine path on Windows
-pytesseract.pytesseract.tesseract_cmd = (
-    r"C:\Program Files\Tesseract-OCR\tesseract.exe"
-)
 
 
 def chunks(text, size=CHUNK_SIZE, overlap=CHUNK_OVERLAP):
@@ -49,21 +48,17 @@ def extract_page_text(page):
     If the page is image-based, use Tesseract OCR.
     """
 
-    # First try normal PDF text extraction
     text = page.get_text("text").strip()
 
-    # Use OCR if no text was extracted
     if not text:
         log.info("Using Tesseract OCR for scanned page %s", page.number + 1)
 
-        # Render PDF page as an image
         pix = page.get_pixmap(dpi=300)
 
         image = Image.open(
             io.BytesIO(pix.tobytes("png"))
         ).convert("RGB")
 
-        # Extract text using Tesseract
         text = pytesseract.image_to_string(
             image,
             lang="eng"
@@ -76,7 +71,6 @@ def ingest_file(path: Path):
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     client = ensure_collection()
 
-    # Idempotency: skip documents already indexed
     existing = client.scroll(
         collection_name=COLLECTION_NAME,
         scroll_filter=models.Filter(
@@ -100,7 +94,6 @@ def ingest_file(path: Path):
 
     for page_no, page in enumerate(doc, start=1):
 
-        # Extract text or use OCR
         text = extract_page_text(page)
 
         if not text:
@@ -111,7 +104,6 @@ def ingest_file(path: Path):
             )
             continue
 
-        # Split extracted text into chunks
         for section_no, chunk in enumerate(chunks(text)):
 
             vector = get_embedder().encode(
@@ -138,7 +130,6 @@ def ingest_file(path: Path):
                 )
             )
 
-    # Store embeddings in Qdrant
     if points:
         client.upsert(
             collection_name=COLLECTION_NAME,
