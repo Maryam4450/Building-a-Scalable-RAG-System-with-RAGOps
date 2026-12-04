@@ -29,17 +29,28 @@ log = logging.getLogger("ingestion")
 
 
 def chunks(text, size=CHUNK_SIZE, overlap=CHUNK_OVERLAP):
-    words = text.split()
-
-    if not words:
+    if not text.strip():
         return []
 
-    step = max(1, size - overlap)
+    # character positions (start, end) of every token
+    offsets = get_embedder().tokenizer(
+        text,
+        add_special_tokens=False,
+        return_offsets_mapping=True,
+        verbose=False,
+    )["offset_mapping"]
 
-    return [
-        " ".join(words[i:i + size])
-        for i in range(0, len(words), step)
-    ]
+    step = max(1, size - overlap)
+    result = []
+
+    for i in range(0, len(offsets), step):
+        window = offsets[i:i + size]
+        result.append(text[window[0][0]:window[-1][1]])
+
+        if i + size >= len(offsets):
+            break
+
+    return result
 
 
 def extract_page_text(page):
