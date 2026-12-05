@@ -25,3 +25,9 @@ scrape_configs:
       - names: ["generation"]
         type: A
         port: 8000
+
+remote_write:
+  - url: "https://prometheus-prod-43-prod-ap-south-1.grafana.net/api/prom/push"
+    basic_auth:
+      username: "3830085"
+      password_file: /etc/prometheus/grafana_token

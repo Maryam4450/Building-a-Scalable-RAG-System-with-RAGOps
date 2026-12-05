@@ -35,3 +35,6 @@ Thumbs.db
 
 # Generated results
 *.log
+monitoring/secrets/
+
+monitoring/secrets/
