@@ -29,7 +29,7 @@ services:
 
   qdrant2:
     image: qdrant/qdrant:latest
-    command: ["./qdrant", "--bootstrap", "http://qdrant1:6335"]
+    command: ["./qdrant", "--bootstrap", "http://qdrant1:6335", "--uri", "http://qdrant2:6335"]
     environment:
       QDRANT__CLUSTER__ENABLED: "true"
     volumes:

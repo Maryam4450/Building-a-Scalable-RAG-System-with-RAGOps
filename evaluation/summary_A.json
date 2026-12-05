@@ -1,0 +1,14 @@
+{
+  "config": "A",
+  "top_k": 5,
+  "judge_model": "openai/gpt-oss-120b",
+  "questions_done": 5,
+  "questions_total": 50,
+  "faithfulness": 1.0,
+  "answer_relevancy": 1.0,
+  "context_precision": 0.9,
+  "context_recall": 1.0,
+  "answer_correctness": 1.0,
+  "abstention_correct": null,
+  "latency_s": 1.004
+}

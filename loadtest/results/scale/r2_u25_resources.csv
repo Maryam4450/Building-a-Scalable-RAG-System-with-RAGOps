@@ -1,0 +1,16 @@
+building-a-scalable-rag-system-with-ragops-retrieval-2,20.18%,450.2MiB / 7.634GiB
+building-a-scalable-rag-system-with-ragops-embedding-2,44.39%,420MiB / 7.634GiB
+building-a-scalable-rag-system-with-ragops-generation-2,0.12%,421.2MiB / 7.634GiB
+building-a-scalable-rag-system-with-ragops-generation-1,0.12%,420.7MiB / 7.634GiB
+building-a-scalable-rag-system-with-ragops-qdrant-lb-1,2.91%,3.727MiB / 7.634GiB
+building-a-scalable-rag-system-with-ragops-qdrant2-1,4.55%,452.4MiB / 7.634GiB
+building-a-scalable-rag-system-with-ragops-qdrant1-1,2.12%,67.37MiB / 7.634GiB
+building-a-scalable-rag-system-with-ragops-grafana-1,0.09%,76.95MiB / 7.634GiB
+building-a-scalable-rag-system-with-ragops-prometheus-1,0.33%,80.84MiB / 7.634GiB
+building-a-scalable-rag-system-with-ragops-api2-1,29.63%,556MiB / 7.634GiB
+building-a-scalable-rag-system-with-ragops-api1-1,32.33%,551.7MiB / 7.634GiB
+building-a-scalable-rag-system-with-ragops-retrieval-1,39.54%,636.3MiB / 7.634GiB
+building-a-scalable-rag-system-with-ragops-embedding-1,29.19%,442.1MiB / 7.634GiB
+building-a-scalable-rag-system-with-ragops-promtail-1,6.54%,76.33MiB / 7.634GiB
+building-a-scalable-rag-system-with-ragops-loki-1,1.23%,167.5MiB / 7.634GiB
+building-a-scalable-rag-system-with-ragops-nginx-1,0.69%,4.883MiB / 7.634GiB

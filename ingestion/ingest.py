@@ -64,7 +64,7 @@ def extract_page_text(page):
     if not text:
         log.info("Using Tesseract OCR for scanned page %s", page.number + 1)
 
-        pix = page.get_pixmap(dpi=300)
+        pix = page.get_pixmap(dpi=200)
 
         image = Image.open(
             io.BytesIO(pix.tobytes("png"))
