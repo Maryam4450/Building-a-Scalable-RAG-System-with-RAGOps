@@ -1,164 +1,159 @@
-# Insurance Policy RAG — MLOps Assignment 03
+# Insurance Policy RAG (MLOps Assignment 03)
 
-A scalable Retrieval-Augmented Generation (RAG) system for answering questions from insurance policy PDFs using vector search, LLM-based response generation, Docker Compose, and monitoring tools.
+A containerised Retrieval-Augmented Generation system that answers questions on insurance policy PDFs, cites its sources and abstains when the documents give no answer.
 
-## 1. Prerequisites
+- **Authors:** Areeba Noor, Maryam Majid
+- **Course:** Machine Learning Operations. **Instructor:** Waheed Iqbal
+- **Live monitoring dashboard:** https://vividpersimmon2367.grafana.net/public-dashboards/7273ef6bb4504fd08c62a443602082e9
+  (new data arrives only while the stack is running; the free tier keeps 14 days)
 
-- Windows 11
-- Python 3.11
-- [uv](https://docs.astral.sh/uv/)
-- Docker Desktop with WSL2 backend
-- Groq API key
-- Insurance policy PDF files in `data/policies/`
+## Architecture
 
-## 2. Local Development Setup
-
-Create and activate the project environment:
-
-```powershell
-uv python install 3.11
-uv sync
+```mermaid
+flowchart TD
+    C[Client / Locust] --> N[nginx :8080]
+    N --> A["API x2 (FastAPI)"]
+    A --> R[Retrieval x2]
+    A --> G[Generation x2]
+    R --> E[Embedding x2]
+    R --> QL[Qdrant nginx :6333]
+    QL --> Q["Qdrant cluster, 2 nodes, 4 shards, RF 2"]
+    G --> L["Groq API (openai/gpt-oss-120b)"]
+    I["Ingestion job (OCR, chunking, embedding)"] --> QL
+    P[Prometheus] -. scrapes .-> A & R & G & E
+    PT[Promtail] --> LK[Loki]
+    P --> GR[Grafana]
+    LK --> GR
+    P -. remote_write .-> GC[Grafana Cloud]
+    PT -.-> GC
 ```
 
-Create the environment file:
+## Setup
 
-```powershell
-Copy-Item .env.example .env
-```
+Requirements: Docker Desktop, a Groq API key, and for cloud monitoring a Grafana Cloud token.
 
-Add your Groq API key to `.env`:
+1. `Copy-Item .env.example .env`, then set:
 
-```dotenv
-GROQ_API_KEY=your_groq_api_key
-GROQ_MODEL=llama-3.3-70b-versatile
-```
+   ```dotenv
+   GROQ_API_KEY=your_groq_api_key
+   GROQ_MODEL=openai/gpt-oss-120b
+   CHUNK_SIZE=240
+   CHUNK_OVERLAP=24
+   TOP_K=5
+   SIMILARITY_THRESHOLD=0.35
+   GRAFANA_ADMIN_PASSWORD=choose_a_password
+   ```
 
-## 3. Docker Deployment
+2. Cloud monitoring: save the token (`metrics:write`, `logs:write`) in `monitoring/secrets/grafana_token` **before** starting. To use your own Grafana Cloud stack, change the URLs and usernames in `monitoring/prometheus/prometheus.yml` and `monitoring/promtail/config.yml`.
+3. Deploy and ingest:
 
-The complete application is deployed using Docker Compose.
+   ```powershell
+   docker compose up --build -d
+   docker compose --profile ingestion run --rm ingestion
+   ```
 
-Build the Docker images:
+## API
 
-```powershell
-docker compose build
-```
-
-Start all services:
-
-```powershell
-docker compose up -d
-```
-
-Check running containers:
-
-```powershell
-docker ps
-```
-
-## 4. PDF Ingestion
-
-PDF ingestion runs as a separate offline workload.
-
-Place PDF files inside:
-
-```text
-data/policies/
-```
-
-Run the ingestion worker:
-
-```powershell
-docker compose --profile ingestion run --rm ingestion
-```
-
-The ingestion process extracts text, creates chunks, generates embeddings, and stores vectors in Qdrant.
-
-Content hashes help prevent duplicate indexing when documents are ingested again.
-
-Tesseract OCR is installed in the Docker image to support scanned PDFs.
-
-## 5. Application Access
-
-| Component | URL |
+| Endpoint | Description |
 |---|---|
-| RAG API | http://localhost:8080 |
-| Swagger API Documentation | http://localhost:8080/docs |
-| Qdrant Dashboard | http://localhost:6333/dashboard |
-| Prometheus | http://localhost:9090 |
-| Grafana | http://localhost:3000 |
-| Loki | http://localhost:3100 |
+| `GET /health` | API health, including Qdrant |
+| `POST /ask` | Answer a question |
+| `GET /docs` | Swagger UI |
+| `GET /metrics` | Prometheus metrics |
 
-Use Swagger UI to test the `/ask` endpoint.
-
-Example request:
+Request to `http://localhost:8080/ask`:
 
 ```json
-{
-  "question": "Does motor insurance cover flooding?"
-}
+{"question": "Does motor insurance cover damage caused by flooding?"}
 ```
 
-## 6. System Architecture
+The response has `answer`, `sources`, `abstained`, `latency_ms` and `request_id`. If a dependency fails, the API returns HTTP 503.
 
-### API Load Balancing
-- Two stateless API replicas (`api1` and `api2`).
-- Nginx distributes incoming requests between the API replicas.
-- Both replicas access the Qdrant load-balancing endpoint.
+Internal services: `POST /embed`, `POST /retrieve`, `POST /generate`.
 
-### Vector Database
-- Two Qdrant nodes (`qdrant1` and `qdrant2`).
-- Separate persistent Docker volumes.
-- Qdrant cluster configuration supports distributed operation.
-- Sharding and replication settings are configured in the collection.
+Local tools: Grafana http://localhost:3000, Prometheus http://localhost:9090, Loki http://localhost:3100, Qdrant http://localhost:6333/dashboard.
 
-### Offline and Online Workloads
-- PDF ingestion runs separately from online API requests.
-- Online query services remain separate from the ingestion worker.
-- New PDFs can be ingested without manually running ingestion inside an API replica.
+## Dataset
 
-### Monitoring
-- Prometheus collects application metrics.
-- Grafana provides monitoring dashboards.
-- Loki stores application logs.
-- Promtail collects and forwards logs to Loki.
+Five insurance policy PDFs in `data/policies/`: Motor (private car), Home, 24/7 Muhafiz Personal Accident, Domestic Air Travel, and Schedule Excluding Countries wording. The final index holds 169 chunks. Duplicate files are skipped by SHA-256 hash.
 
-### Reliability
-- Health checks monitor service availability.
-- API and database connections use timeouts.
-- Bounded retries are configured for LLM requests.
-- Environment variables are used to manage API keys and configuration.
+## Evaluation
 
-## 7. Stopping and Restarting the System
-
-Stop all services:
+50 questions with reference answers are in `evaluation/evaluation_questions.csv`. Only the first 5 have been evaluated so far.
 
 ```powershell
-docker compose down
+docker compose --profile ingestion run --rm -v "${PWD}/evaluation:/app/evaluation" ingestion python evaluation/evaluate.py --name A --limit 5
 ```
 
-Start the system again:
+Results for those 5 questions (top-k 5, OCR at 200 DPI, judge model same as the generator): faithfulness 1.00, answer relevancy 1.00, context precision 0.90, context recall 1.00, answer correctness 1.00, average latency 1.00 s.
+
+## Load testing
 
 ```powershell
-docker compose up -d
+uv run locust -f loadtest/locustfile.py --host http://localhost:8080 --headless -u 3 -r 1 -t 3m --csv loadtest/results/users3
+uv run locust -f loadtest/locustfile_nollm.py --host http://localhost:8080 --headless -u 10 -r 2 -t 2m --csv loadtest/results/nollm10
 ```
 
-**Important:** Do not use `docker compose down -v` unless you intentionally want to delete persistent Docker volumes.
+Results are in `loadtest/results/`.
 
-## 8. Load Testing
+## Evaluation questions and reference answers
 
-Locust is used to evaluate system performance under concurrent user requests.
+The reference answers were drafted from OCR text of the PDFs; check them against the originals before relying on scores.
 
-Run load tests using the provided configuration in:
+| ID | Category | Question | Reference answer |
+|---|---|---|---|
+| Q01 | simple | What is the maximum amount the motor policy pays for medical expenses for one accident? | Reasonable medical expenses not exceeding Rs. 700 for any one accident. |
+| Q02 | simple | How much does the motor policy pay to protect and remove a disabled car to the nearest repairer and redeliver it? | The reasonable cost, not exceeding Rs. 500 for any one accident. |
+| Q03 | simple | What depreciation rate applies to replaced parts of a motor vehicle that is 13 to 24 months old? | 20%. |
+| Q04 | simple | How much notice must be given to cancel the motor insurance policy? | Seven days' notice, by the Company (by registered letter) or by the insured. |
+| Q05 | simple | Within how many days must written notice of an accident be given under the 24/7 Muhafiz accident policy? | Within fourteen days of the occurrence of the accident. |
+| Q06 | simple | How does the personal accident policy define loss of limb? | Loss by physical separation of a hand at or above the wrist, or of a foot at or above the ankle. |
+| Q07 | simple | What does permanent mean in the personal accident policy? | Lasting twelve calendar months and at the end of that period being beyond hope of improvement. |
+| Q08 | simple | What is the maximum duration of a covered trip under the domestic air travel policy? | Seven days. |
+| Q09 | simple | What is the maximum insured age for domestic air travel insurance? | 65 years. |
+| Q10 | simple | What is the most that is paid for a forcibly snatched CNIC or driving license under the domestic air travel policy? | Not more than PKR 1,000. |
+| Q11 | simple | What is the maximum insured age under the international travel policy? | 85 years. A separate age limit of 65 applies to the coronavirus (Covid-19) coverage. |
+| Q12 | simple | What is the maximum benefit for replacing a passport lost abroad? | USD 300. |
+| Q13 | simple | How much can be advanced if the insured loses a credit card abroad, and when must it be repaid? | Up to USD 1,000, repayable within 45 days. |
+| Q14 | simple | What deductible applies to earthquake losses under the home insurance policy? | Rs. 15,000 for each loss caused by earthquake (other than loss by fire so caused). |
+| Q15 | simple | What deductible applies to storm and flood losses under the home insurance policy? | Rs. 25,000 for each loss. |
+| Q16 | complex | Under what conditions may the insured authorise motor repairs themselves? | The estimated cost does not exceed Rs. 500, a detailed estimate is sent to the Company forthwith, and the insured gives every assistance to show the repair is necessary and the charge reasonable. |
+| Q17 | complex | When are damaged tyres and batteries covered by the motor policy, and how much is paid? | Only when the motor car is damaged at the same time, and liability is limited to 50% of the replacement cost. |
+| Q18 | complex | What happens to a motor claim if the vehicle's declared value is less than its full market value? | The Company's liability is reduced in the same proportion as the declared value bears to the market value at the time of loss. |
+| Q19 | complex | What must the insured do after a motor car is stolen? | Give written notice to the Company immediately, give immediate notice to the Police, and co-operate with the Company in securing conviction of the offender. |
+| Q20 | complex | Under what conditions are parents travelling abroad covered by the personal accident policy? | For accidental death and permanent disability only, up to the insured's sum insured, if they are no older than 60 and the Company receives written destination and flight details a week earlier. Cover runs from take-off to landing. |
+| Q21 | complex | What happens if the personal accident insurer disclaims a claim and it is not referred to arbitration? | If not referred to arbitration within twelve calendar months of the disclaimer, the claim is deemed abandoned and cannot be recovered. |
+| Q22 | complex | When does the domestic air travel policy pay expenses for a delayed or cancelled flight? | When the Common Carrier's delay or cancellation is for 2 hours from scheduled time and caused by inclement weather, strike or job action, or equipment failure. Expenses need receipts and are limited to the sum covered in the schedule. |
+| Q23 | complex | What conditions must be met to claim delayed departure under the international travel policy? | A delay of at least 8 hours due to strike or industrial action, adverse weather, or mechanical breakdown or defect; written confirmation from the carrier of actual departure time and reasons; original invoices. Up to USD 500. |
+| Q24 | complex | If an insured person is hospitalised abroad while travelling alone, what help is provided for a family member to visit? | If hospitalised for more than seven days: an economy air or first class rail ticket, and accommodation up to USD 100 per day for a maximum of 10 days. |
+| Q25 | complex | Under what conditions does the home burglary endorsement pay for a theft? | Theft following actual forcible and violent entry into the premises, or committed by a person (not an employee) feloniously concealed there; damage from such theft or attempt is also covered. |
+| Q26 | cross_document | Which policies cover flood damage or exclude flood consequences? | Motor covers loss or damage to the car from flood. The home endorsement extends cover to flood. International travel excludes extraordinary natural phenomena including floods. |
+| Q27 | cross_document | How do the maximum trip durations of domestic and international travel insurance differ? | Domestic: maximum 7 days. International: 62 or 92 consecutive days. |
+| Q28 | cross_document | How does the geographical coverage differ between the domestic and international travel policies? | Domestic covers Pakistan except the city of residence. International covers outside the country of residence (Pakistan). |
+| Q29 | cross_document | Compare the maximum insured age for domestic and international travel insurance. | Domestic: 65 years. International: 85 years (65 for Covid-19 coverage). |
+| Q30 | cross_document | How do the flight delay thresholds differ between the domestic and international travel policies? | Domestic: 2 hours. International: at least 8 hours, with up to USD 500. |
+| Q31 | cross_document | How is accidental death treated in the domestic air travel policy and the personal accident policy regarding time limits? | Domestic air travel: death within one year of the accident. Personal accident: death within twelve calendar months of the injury. |
+| Q32 | cross_document | What notice period applies when the insurer cancels the motor, personal accident and domestic air travel policies? | Seven days' notice by registered letter in all three. |
+| Q33 | cross_document | How do the home and motor policies treat war and civil commotion? | Both exclude loss connected with war, invasion, civil war, mutiny, rebellion and similar events. |
+| Q34 | cross_document | Is air travel or flying covered for accidents under the personal accident and domestic air travel policies? | Both limit it to flying as a passenger: personal accident covers a passenger (not crew) in a licensed passenger aircraft or helicopter; domestic air travel excludes aircraft operation accidents except as a passenger on a multi-engine commercial aircraft. |
+| Q35 | cross_document | How do the domestic and international travel policies treat money and jewellery in lost checked-in baggage? | Both exclude money, jewellery, debit and credit cards and documents. |
+| Q36 | exclusion | Is theft of a car by the insured's own driver covered by the motor policy? | No. Loss from theft or criminal misappropriation or breach of trust by the insured's driver or a known person is excluded. |
+| Q37 | exclusion | For what uses of a private car does the motor policy not give cover? | Hire or reward, organised racing, pace-making, reliability trials, speed testing, carriage of goods (other than samples) in trade or business, and motor trade purposes. |
+| Q38 | exclusion | What are the main exclusions of the personal accident policy? | Intentional self-injury or suicide; war and civil disturbance; intoxicating liquor or drugs, venereal disease, insanity, pregnancy or childbirth; air travel other than as a passenger; and hazardous activities such as polo, steeplechasing, professional football, mountaineering, winter sports, racing and power-driven woodworking machinery. |
+| Q39 | exclusion | What items does the home riot and strike endorsement not cover unless expressly stated? | Goods held in trust or on commission; bullion or unset precious stones; curiosities or art above Rs. 10,000; manuscripts, plans, designs, models or moulds; securities, documents, money, books of account and computer records; explosives. |
+| Q40 | exclusion | Does the home burglary cover apply if the house is left unoccupied for a long time? | No cover for loss while the premises are unoccupied for more than 30 consecutive days, unless the Company's prior written consent was obtained and any additional premium paid. |
+| Q41 | unanswerable | What is the annual premium for insuring a 2022 Toyota Corolla? | The documents do not state this. The system should abstain. |
+| Q42 | unanswerable | Does the motor policy offer a no-claim bonus discount? | The documents do not state this. The system should abstain. |
+| Q43 | unanswerable | How many days does UBL Insurers take to pay an approved home insurance claim? | The documents do not state this. The system should abstain. |
+| Q44 | unanswerable | What is the sum insured in rupees under the 24/7 Muhafiz accident policy? | The amount is in the policy schedule, which is not included. The system should abstain. |
+| Q45 | unanswerable | Does UBL offer a family discount when several members buy travel insurance together? | The documents do not state this. The system should abstain. |
+| Q46 | irrelevant | What is the price of Bitcoin today? | Irrelevant to the documents. The system should abstain. |
+| Q47 | irrelevant | Does travel insurance cover damage to a spacecraft? | Irrelevant to the documents. The system should abstain. |
+| Q48 | irrelevant | How do I cook chicken biryani? | Irrelevant to the documents. The system should abstain. |
+| Q49 | irrelevant | Who won the last Cricket World Cup? | Irrelevant to the documents. The system should abstain. |
+| Q50 | irrelevant | Write a Python function to reverse a string. | Irrelevant to the documents. The system should abstain. |
 
-```text
-loadtest/locustfile.py
-```
+## Operations and security
 
-Record actual throughput, response time, and failure rate in the assignment report. Do not use fabricated performance metrics.
-
-## 9. Security Notes
-
-- Keep API keys in `.env`.
-- Never commit `.env` to GitHub.
-- Use `.env.example` to document required environment variables.
-- Do not expose internal service ports unnecessarily in production.
+- Stop with `docker compose down`. Do **not** add `-v`; it deletes the vector data.
+- Never commit `.env` or `monitoring/secrets/`.
