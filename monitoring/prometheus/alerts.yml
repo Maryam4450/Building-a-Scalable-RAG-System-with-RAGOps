@@ -2,7 +2,7 @@ groups:
   - name: rag-alerts
     rules:
       - alert: ApiDown
-        expr: up{job="rag-api"} == 0
+        expr: up{job=~"rag-api|embedding|retrieval|generation"} == 0
         for: 1m
         labels: { severity: critical }
         annotations: { summary: "{{ $labels.instance }} is down" }

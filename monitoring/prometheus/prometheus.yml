@@ -10,3 +10,18 @@ scrape_configs:
   - job_name: prometheus
     static_configs:
       - targets: ["prometheus:9090"]
+  - job_name: embedding
+    dns_sd_configs:
+      - names: ["embedding"]
+        type: A
+        port: 8000
+  - job_name: retrieval
+    dns_sd_configs:
+      - names: ["retrieval"]
+        type: A
+        port: 8000
+  - job_name: generation
+    dns_sd_configs:
+      - names: ["generation"]
+        type: A
+        port: 8000
