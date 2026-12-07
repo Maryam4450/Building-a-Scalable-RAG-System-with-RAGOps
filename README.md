@@ -2,7 +2,7 @@
 
 A containerised Retrieval-Augmented Generation system that answers questions on insurance policy PDFs, cites its sources and abstains when the documents give no answer.
 
-- **Authors:** Areeba Noor, Maryam Majid
+- **Authors:** Areeba Noor (BSDSF23M016), Maryam Majid(BSDSF23M033)
 - **Course:** Machine Learning Operations. **Instructor:** Waheed Iqbal
 - **Live monitoring dashboard:** https://vividpersimmon2367.grafana.net/public-dashboards/7273ef6bb4504fd08c62a443602082e9
   (new data arrives only while the stack is running; the free tier keeps 14 days)
@@ -79,13 +79,13 @@ Five insurance policy PDFs in `data/policies/`: Motor (private car), Home, 24/7 
 
 ## Evaluation
 
-50 questions with reference answers are in `evaluation/evaluation_questions.csv`. Only the first 5 have been evaluated so far.
+50 questions with reference answers are in `evaluation/evaluation_questions.csv`. Only the first 30 have been evaluated so far.
 
 ```powershell
 docker compose --profile ingestion run --rm -v "${PWD}/evaluation:/app/evaluation" ingestion python evaluation/evaluate.py --name A --limit 5
 ```
 
-Results for those 5 questions (top-k 5, OCR at 200 DPI, judge model same as the generator): faithfulness 1.00, answer relevancy 1.00, context precision 0.90, context recall 1.00, answer correctness 1.00, average latency 1.00 s.
+Results for those 30 questions (top-k 5, OCR at 200 DPI, judge model same as the generator): faithfulness 1.00, answer relevancy 1.00, context precision 0.90, context recall 1.00, answer correctness 1.00, average latency 1.00 s.
 
 ## Load testing
 
