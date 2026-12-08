@@ -89,12 +89,41 @@ Results for those 30 questions (top-k 5, OCR at 200 DPI, judge model same as the
 
 ## Load testing
 
+Load balancing: nginx (`nginx.conf`, port 8080) spreads `/ask` over `api1` and `api2`, and a second nginx (`qdrant-nginx.conf`, port 6333) spreads database calls over `qdrant1` and `qdrant2`. Both use `least_conn`.
+
+Load testing uses [Locust](https://locust.io). Scripts are in `loadtest/`:
+
+| Script | Purpose |
+|---|---|
+| `locustfile.py` | Full RAG path including the LLM; one question, 10 to 12 s wait between requests (Groq free tier allows about 8,000 tokens per minute) |
+| `locustfile_nollm.py` | Out-of-scope question, so the LLM is not called; measures embedding, retrieval and the API. A call to the LLM counts as a failure |
+| `run_scale_test.ps1` | Runs `locustfile_nollm.py` with 1, 2 and 4 replicas of embedding and retrieval at 1, 10, 25, 50 and 100 users, 60 s each, and saves CPU and memory |
+
 ```powershell
 uv run locust -f loadtest/locustfile.py --host http://localhost:8080 --headless -u 3 -r 1 -t 3m --csv loadtest/results/users3
 uv run locust -f loadtest/locustfile_nollm.py --host http://localhost:8080 --headless -u 10 -r 2 -t 2m --csv loadtest/results/nollm10
+.\loadtest\run_scale_test.ps1
 ```
 
-Results are in `loadtest/results/`.
+Results are in `loadtest/results/` (`users1`, `users3`, `nollm10`, `scale/`, `scaling_results.csv`, `scaling_graphs.png`).
+
+| Run | Users | Requests | Failures | Avg | P95 | Req/s |
+|---|---|---|---|---|---|---|
+| Full RAG | 1 | 15 | 0 | 1.36 s | 5.5 s | 0.09 |
+| Full RAG | 3 | 35 | 4 (Groq 429) | 4.71 s | 18 s | 0.19 |
+| No LLM | 10 | 740 | 0 | 83 ms | 170 ms | 6.2 |
+
+Scaling at 100 users (no LLM):
+
+| Replicas | Req/s | Avg | P95 | Error rate |
+|---|---|---|---|---|
+| 1 | 17.1 | 3.7 s | 7.8 s | 0% |
+| 2 | 27.4 | 1.8 s | 3.7 s | 0% |
+| 4 | 22.9 | 2.4 s | 7.6 s | 2.12% |
+
+![Scaling graphs](loadtest/results/scaling_graphs.png)
+
+Two replicas performed best. Four were worse, probably because the laptop also ran Locust and all containers (not tested separately).
 
 ## Evaluation questions and reference answers
 
